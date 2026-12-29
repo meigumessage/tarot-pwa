@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>韦特塔罗 · 抽牌</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/icon-180.png">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: #1e1b1a;
+            font-family: 'Segoe UI', 'Crimson Text', 'Times New Roman', serif;
+            color: #e5ddd0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 0.8rem;
+            padding-top: calc(0.8rem + env(safe-area-inset-top));
+            padding-bottom: calc(0.8rem + env(safe-area-inset-bottom));
+            padding-left: calc(0.8rem + env(safe-area-inset-left));
+            padding-right: calc(0.8rem + env(safe-area-inset-right));
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        .app {
+            max-width: 1200px;
+            width: 100%;
+            background: #2c2623;
+            border-radius: 1.2rem;
+            box-shadow: 0 15px 30px rgba(0, 0, 0, 0.8);
+            padding: 0.9rem 0.9rem 1rem;
+            border: 1px solid #4e4137;
+        }
+
+        h1 {
+            font-weight: 400;
+            letter-spacing: 2px;
+            text-align: center;
+            font-size: 1.25rem;
+            margin-bottom: 0.1rem;
+            color: #d9c6a8;
+            text-shadow: 1px 1px 0 #0a0808;
+            font-family: 'Cinzel', 'Times New Roman', serif;
+        }
+
+        .subhead {
+            text-align: center;
+            font-style: italic;
+            color: #a39485;
+            margin-bottom: 0.35rem;
+            border-bottom: 1px solid #4e4137;
+            padding-bottom: 0.25rem;
+            font-size: 0.72rem;
+        }
+
+        .status {
+            text-align: center;
+            margin: 0.15rem 0 0.15rem;
+            color: #c7b29b;
+            font-size: 0.78rem;
+            min-height: 1rem;
+            font-style: italic;
+        }
+
+        /* ===== 扇形牌堆（两排，从右往左，一张压一张） ===== */
+        .deck-fan {
+            position: relative;
+            width: 100%;
+            margin: 0.4rem 0;
+            padding: 0.4rem 0.2rem 0.6rem;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: #5f4e3f #2c2623;
+            direction: rtl;
+        }
+
+        .deck-fan::-webkit-scrollbar {
+            height: 6px;
+        }
+        .deck-fan::-webkit-scrollbar-track {
+            background: #2c2623;
+        }
+        .deck-fan::-webkit-scrollbar-thumb {
+            background: #5f4e3f;
+            border-radius: 10px;
+        }
+
+        /* 两排叠放 */
+        .deck-fan-inner {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;                 /* 两排之间的间距 */
+            min-width: min-content;
+            padding-right: 90px;
+            padding-left: 10px;
+        }
+
+        /* 每一排 */
+        .deck-row {
+            display: inline-flex;
+            flex-direction: row-reverse;   /* 从右往左 */
+            align-items: flex-start;
+            min-width: min-content;
+        }
+
+        /* 牌背：叠压 */
+        .deck-fan .card-back {
+            width: 68px;
+            height: 109px;
+            flex: 0 0 auto;
+            margin-left: -42px;         /* 露 26px */
+            background: #101010;
+            background-image:
+                repeating-linear-gradient(
+                    45deg,
+                    #2a1f18 0px,
+                    #2a1f18 2px,
+                    #101010 2px,
+                    #101010 8px
+                );
+            border: 2px solid #5a4a3a;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s, box-shadow 0.15s;
+            box-shadow: -3px 2px 4px rgba(0, 0, 0, 0.6);
+            user-select: none;
+            position: relative;
+        }
+
+        /* 每排最右那张不叠 */
+        .deck-row .card-back:first-child {
+            margin-left: 0;
+        }
+
+        .deck-fan .card-back:hover {
+            transform: translateY(-8px);
+            z-index: 10;
+            border-color: #c6aa82;
+        }
+
+        .deck-fan .card-back:active {
+            transform: translateY(-4px) scale(0.98);
+        }
+
+        .deck-fan .card-back.selected {
+            transform: translateY(-18px);
+            z-index: 20;
+            border: 2px solid #e6c27a;
+            box-shadow: 0 0 14px #e6c27a99, -3px 2px 4px rgba(0, 0, 0, 0.6);
+            cursor: default;
+        }
+
+        .deck-fan .card-back.selected::after {
+            content: "";
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #e6c27a;
+            box-shadow: 0 0 6px #e6c27a;
+        }
+
+        /* ===== 牌阵区域 ===== */
+        .spread-container {
+            margin-top: 0.6rem;
+            background: #1c1714;
+            border-radius: 1.2rem;
+            padding: 1.2rem 0.7rem;
+            border: 1px solid #4d3f35;
+            transition: all 0.3s;
+        }
+
+        .spread-title {
+            font-size: 1rem;
+            letter-spacing: 2px;
+            text-align: center;
+            color: #cbb295;
+            margin-bottom: 1rem;
+            font-family: 'Cinzel', serif;
+        }
+
+        .spread-layout {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 1.2rem 1.2rem;
+            padding: 0.4rem 0.2rem;
+        }
+
+        /* 二选一：菱形 */
+        .spread-layout.two-choice {
+            display: block;
+            position: relative;
+            width: 100%;
+            max-width: 420px;
+            margin: 0 auto;
+            height: 500px;
+        }
+
+        .spread-layout.two-choice .spread-slot {
+            position: absolute;
+            width: 88px;
+            transform: translate(-50%, -50%);
+        }
+
+        .spread-layout.two-choice .spread-slot:nth-child(1) { left: 50%; top: 86%; }
+        .spread-layout.two-choice .spread-slot:nth-child(2) { left: 28%; top: 57%; }
+        .spread-layout.two-choice .spread-slot:nth-child(3) { left: 72%; top: 57%; }
+        .spread-layout.two-choice .spread-slot:nth-child(4) { left: 18%; top: 20%; }
+        .spread-layout.two-choice .spread-slot:nth-child(5) { left: 82%; top: 20%; }
+
+        .spread-slot {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            width: 95px;
+        }
+
+        .slot-label {
+            font-size: 0.75rem;
+            letter-spacing: 0.5px;
+            color: #cbb295;
+            background: #2b221d;
+            padding: 2px 10px;
+            border-radius: 30px;
+            border: 1px solid #5d4d3e;
+            white-space: nowrap;
+            font-family: 'Segoe UI', sans-serif;
+            font-weight: 600;
+        }
+
+        .card-slot {
+            width: 100%;
+            aspect-ratio: 2 / 3.2;
+            background: #100e0c;
+            background-image:
+                repeating-linear-gradient(
+                    45deg,
+                    #2a1f18 0px,
+                    #2a1f18 2px,
+                    #100e0c 2px,
+                    #100e0c 8px
+                );
+            border: 2px dashed #5f4e3f;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            cursor: pointer;
+            box-shadow: 0 5px 9px rgba(0, 0, 0, 0.6);
+            position: relative;
+        }
+
+        .card-slot:active:not(.revealed) {
+            transform: scale(0.97);
+        }
+
+        .card-slot.revealed {
+            background: #1e1a17;
+            background-image: none;
+            border: 2px solid #b89b74;
+            cursor: default;
+        }
+
+        .card-slot.revealed .card-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+            text-align: center;
+            line-height: 1.2;
+            width: 100%;
+            height: 100%;
+            padding: 4px;
+            font-family: 'Segoe UI', 'Crimson Text', serif;
+            color: #f3e9d9;
+        }
+
+        .card-content .card-name {
+            font-weight: 600;
+            font-size: 0.68rem;
+            letter-spacing: 0.4px;
+        }
+
+        .card-content .card-pos {
+            font-size: 0.75rem;
+            margin-top: 3px;
+            font-weight: 500;
+            padding: 1px 0;
+        }
+
+        .upright { color: #b1d0b0; }
+        .reversed { color: #d0a0a0; }
+
+        .actions {
+            display: flex;
+            justify-content: center;
+            gap: 0.8rem;
+            margin-top: 0.8rem;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            background: #352b24;
+            border: 1px solid #7a6856;
+            padding: 0.55rem 1.3rem;
+            border-radius: 60px;
+            font-size: 0.88rem;
+            letter-spacing: 1px;
+            color: #e3d1b9;
+            cursor: pointer;
+            font-family: 'Cinzel', serif;
+            transition: all 0.15s;
+            box-shadow: 0 3px 0 #0f0d0b;
+        }
+
+        .btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #0f0d0b;
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            pointer-events: none;
+            filter: grayscale(0.6);
+        }
+
+        .btn-shuffle {
+            background: #3a2e24;
+            border-color: #b3926c;
+            color: #f0dbb8;
+        }
+
+        .hidden { display: none; }
+
+        @media (max-width: 480px) {
+            body { padding: 0.4rem; }
+
+            .app {
+                padding: 0.7rem 0.6rem 0.8rem;
+                border-radius: 1rem;
+            }
+
+            h1 {
+                font-size: 1.1rem;
+                letter-spacing: 1.2px;
+                margin-bottom: 0.05rem;
+            }
+
+            .subhead {
+                font-size: 0.68rem;
+                margin-bottom: 0.25rem;
+                padding-bottom: 0.2rem;
+            }
+
+            .status {
+                font-size: 0.74rem;
+                margin: 0.1rem 0;
+                min-height: 0.9rem;
+            }
+
+            .deck-fan {
+                padding: 0.4rem 0.1rem 0.5rem;
+            }
+
+            .deck-fan-inner {
+                padding-right: 65px;
+                padding-left: 5px;
+                gap: 8px;
+            }
+
+            .deck-fan .card-back {
+                width: 54px;
+                height: 86px;
+                margin-left: -30px;     /* 露 24px */
+            }
+
+            .spread-slot { width: 85px; }
+
+            .spread-layout.two-choice {
+                max-width: 330px;
+                height: 450px;
+            }
+
+            .spread-layout.two-choice .spread-slot { width: 78px; }
+
+            .slot-label {
+                font-size: 0.68rem;
+                padding: 2px 8px;
+            }
+
+            .btn {
+                padding: 0.5rem 1.1rem;
+                font-size: 0.82rem;
+            }
+
+            .actions {
+                gap: 0.6rem;
+                margin-top: 0.6rem;
+            }
+
+            .spread-container {
+                padding: 1rem 0.5rem;
+                margin-top: 0.5rem;
+            }
+
+            .spread-title {
+                font-size: 0.92rem;
+                margin-bottom: 0.8rem;
+            }
+        }
+
+        @media (max-width: 360px) {
+            .deck-fan .card-back {
+                width: 48px;
+                height: 77px;
+                margin-left: -26px;
+            }
+            .deck-fan-inner { padding-right: 55px; }
+
+            .spread-slot { width: 76px; }
+            .spread-layout.two-choice {
+                max-width: 300px;
+                height: 420px;
+            }
+            .spread-layout.two-choice .spread-slot { width: 70px; }
+            h1 { font-size: 1rem; }
+        }
+    </style>
+</head>
+<body>
+<div class="app" id="app">
+    <h1>韦特塔罗 · 抽牌</h1>
+    <div class="subhead" id="subhead">牌堆已洗乱 · 点击牌背选择</div>
+
+    <div class="status" id="statusMsg">点击牌背开始抽牌</div>
+
+    <div id="deckSection">
+        <div class="deck-fan">
+            <div class="deck-fan-inner" id="deckGrid"></div>
+        </div>
+    </div>
+
+    <div id="spreadSection" class="spread-container hidden">
+        <div class="spread-title" id="spreadTitle">牌阵</div>
+        <div class="spread-layout" id="spreadLayout"></div>
+    </div>
+
+    <div class="actions" id="actionButtons">
+        <button class="btn btn-shuffle" id="shuffleBtn">洗牌</button>
+        <button class="btn" id="resetBtn">重新抽牌</button>
+    </div>
+</div>
+
+<script>
+    const SUITS = ['权杖', '圣杯', '宝剑', '星币'];
+    const RANKS = ['王牌', '二', '三', '四', '五', '六', '七', '八', '九', '十', '侍从', '骑士', '王后', '国王'];
+    const MAJOR_ARCANA = [
+        '愚者', '魔术师', '女祭司', '女皇', '皇帝', '教皇', '恋人', '战车', '力量', '隐士',
+        '命运之轮', '正义', '倒吊人', '死神', '节制', '恶魔', '高塔', '星星', '月亮', '太阳',
+        '审判', '世界'
+    ];
+
+    function buildFullDeck() {
+        const deck = [];
+        MAJOR_ARCANA.forEach(name => deck.push({ name, type: 'major' }));
+        SUITS.forEach(suit => {
+            RANKS.forEach(rank => {
+                deck.push({ name: `${suit}${rank}`, type: 'minor' });
+            });
+        });
+        return deck;
+    }
+
+    const FULL_DECK = buildFullDeck();
+
+    let currentDeck = [];
+    let currentMode = 'single';
+    let selectedIndices = [];
+    let selectedCardsData = [];
+    let spreadCards = [];
+    let revealedState = [];
+    let isSpreadActive = false;
+
+    const deckGrid = document.getElementById('deckGrid');
+    const spreadSection = document.getElementById('spreadSection');
+    const spreadLayout = document.getElementById('spreadLayout');
+    const spreadTitle = document.getElementById('spreadTitle');
+    const statusMsg = document.getElementById('statusMsg');
+    const resetBtn = document.getElementById('resetBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const subhead = document.getElementById('subhead');
+    const appEl = document.getElementById('app');
+    const deckSection = document.getElementById('deckSection');
+
+    const modeSelector = document.createElement('div');
+    modeSelector.style.display = 'flex';
+    modeSelector.style.justifyContent = 'center';
+    modeSelector.style.gap = '0.45rem';
+    modeSelector.style.margin = '0.25rem 0 0.35rem';
+    modeSelector.style.flexWrap = 'wrap';
+    modeSelector.innerHTML = `
+        <button class="btn mode-btn" data-mode="single" style="padding:0.4rem 0.95rem; font-size:0.82rem;">单张 (1)</button>
+        <button class="btn mode-btn" data-mode="three" style="padding:0.4rem 0.95rem; font-size:0.82rem;">三张 (3)</button>
+        <button class="btn mode-btn" data-mode="twoChoice" style="padding:0.4rem 0.95rem; font-size:0.82rem;">二选一 (5)</button>
+    `;
+    appEl.insertBefore(modeSelector, deckSection);
+
+    function shuffleArray(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+    }
+
+    function resetDeckToShuffled() {
+        currentDeck = shuffleArray(FULL_DECK);
+    }
+
+    function updateModeButtons() {
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            if (btn.dataset.mode === currentMode) {
+                btn.style.background = '#7a6856';
+                btn.style.borderColor = '#e6c27a';
+                btn.style.color = '#fff4e6';
+            } else {
+                btn.style.background = '#352b24';
+                btn.style.borderColor = '#7a6856';
+                btn.style.color = '#e3d1b9';
+            }
+        });
+    }
+
+    function getRequiredCount() {
+        if (currentMode === 'single') return 1;
+        if (currentMode === 'three') return 3;
+        return 5;
+    }
+
+    function getSpreadTitle() {
+        if (currentMode === 'single') return '单张牌阵';
+        if (currentMode === 'three') return '三张牌阵';
+        return '二选一牌阵';
+    }
+
+    function updateStatusMessage() {
+        const required = getRequiredCount();
+        const chosen = selectedIndices.length;
+        if (isSpreadActive) {
+            statusMsg.innerText = `牌阵已展开 · 点击卡牌翻开 (已翻 ${revealedState.filter(v => v).length}/${spreadCards.length})`;
+        } else {
+            statusMsg.innerText = `点击牌背选择 · 已选 ${chosen}/${required}`;
+        }
+    }
+
+    function resetSelection() {
+        selectedIndices = [];
+        selectedCardsData = [];
+        document.querySelectorAll('.card-back').forEach(el => el.classList.remove('selected'));
+    }
+
+    // ========== 渲染牌堆（两排，每排 39 张） ==========
+    function renderDeck() {
+        deckGrid.innerHTML = '';
+        const total = currentDeck.length;             // 78
+        const half = Math.ceil(total / 2);            // 39
+        const row1 = currentDeck.slice(0, half);      // 前 39 张
+        const row2 = currentDeck.slice(half);         // 后 39 张
+
+        // 第一排
+        const row1El = document.createElement('div');
+        row1El.className = 'deck-row';
+        row1.forEach((card, i) => {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'card-back';
+            cardEl.dataset.index = i;                 // 真实索引 0~38
+            cardEl.addEventListener('click', onCardBackClick);
+            row1El.appendChild(cardEl);
+        });
+        deckGrid.appendChild(row1El);
+
+        // 第二排
+        const row2El = document.createElement('div');
+        row2El.className = 'deck-row';
+        row2.forEach((card, i) => {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'card-back';
+            cardEl.dataset.index = half + i;          // 真实索引 39~77
+            cardEl.addEventListener('click', onCardBackClick);
+            row2El.appendChild(cardEl);
+        });
+        deckGrid.appendChild(row2El);
+    }
+
+    // ========== 点击牌背 ==========
+    function onCardBackClick(e) {
+        if (isSpreadActive) return;
+        const cardEl = e.currentTarget;
+        const deckIdx = parseInt(cardEl.dataset.index, 10);
+        if (selectedIndices.includes(deckIdx)) return;
+
+        const required = getRequiredCount();
+        if (selectedIndices.length >= required) return;
+
+        selectedIndices.push(deckIdx);
+        const isReversed = Math.random() < 0.5;
+        selectedCardsData.push({ deckIndex: deckIdx, isReversed });
+        cardEl.classList.add('selected');
+
+        updateStatusMessage();
+
+        if (selectedIndices.length === required) {
+            setTimeout(() => {
+                buildSpreadFromSelection();
+            }, 300);
+        }
+    }
+
+    function buildSpreadFromSelection() {
+        if (isSpreadActive) return;
+        const required = getRequiredCount();
+        if (selectedIndices.length !== required) return;
+
+        spreadCards = [];
+        revealedState = new Array(required).fill(false);
+
+        const positions = [];
+        if (currentMode === 'single') {
+            positions.push('①');
+        } else if (currentMode === 'three') {
+            positions.push('①', '②', '③');
+        } else {
+            positions.push('① 这件事', '② A方案', '③ B方案', '④ A后续', '⑤ B后续');
+        }
+
+        for (let i = 0; i < required; i++) {
+            const cardData = selectedCardsData[i];
+            const deckIdx = cardData.deckIndex;
+            const isReversed = cardData.isReversed;
+            const cardName = currentDeck[deckIdx].name;
+
+            spreadCards.push({
+                cardName,
+                isReversed,
+                deckIndex: deckIdx,
+                positionLabel: positions[i],
+                positionIndex: i
+            });
+        }
+
+        deckSection.classList.add('hidden');
+        spreadSection.classList.remove('hidden');
+        isSpreadActive = true;
+
+        spreadTitle.innerText = getSpreadTitle();
+        renderSpreadLayout();
+        updateStatusMessage();
+        subhead.innerText = '点击卡牌翻开 · 查看正逆位';
+    }
+
+    function renderSpreadLayout() {
+        spreadLayout.innerHTML = '';
+        const isTwoChoice = currentMode === 'twoChoice';
+        spreadLayout.className = isTwoChoice ? 'spread-layout two-choice' : 'spread-layout';
+
+        spreadCards.forEach((card, idx) => {
+            const slotDiv = document.createElement('div');
+            slotDiv.className = 'spread-slot';
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'slot-label';
+            labelSpan.textContent = card.positionLabel;
+
+            const cardSlot = document.createElement('div');
+            cardSlot.className = 'card-slot';
+            cardSlot.dataset.index = idx;
+
+            cardSlot.addEventListener('click', () => {
+                if (revealedState[idx]) return;
+                revealedState[idx] = true;
+                updateCardSlotContent(cardSlot, card, idx);
+                updateStatusMessage();
+            });
+
+            slotDiv.appendChild(labelSpan);
+            slotDiv.appendChild(cardSlot);
+            spreadLayout.appendChild(slotDiv);
+        });
+    }
+
+    function updateCardSlotContent(cardSlotEl, card, idx) {
+        cardSlotEl.classList.add('revealed');
+        cardSlotEl.textContent = '';
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'card-content';
+        const nameSpan = document.createElement('div');
+        nameSpan.className = 'card-name';
+        nameSpan.textContent = card.cardName;
+        const posSpan = document.createElement('div');
+        posSpan.className = 'card-pos ' + (card.isReversed ? 'reversed' : 'upright');
+        posSpan.textContent = card.isReversed ? '逆位' : '正位';
+        contentDiv.appendChild(nameSpan);
+        contentDiv.appendChild(posSpan);
+        cardSlotEl.appendChild(contentDiv);
+    }
+
+    function fullResetAndShuffle() {
+        isSpreadActive = false;
+        selectedIndices = [];
+        selectedCardsData = [];
+        spreadCards = [];
+        revealedState = [];
+
+        resetDeckToShuffled();
+        renderDeck();
+        resetSelection();
+        updateStatusMessage();
+
+        deckSection.classList.remove('hidden');
+        spreadSection.classList.add('hidden');
+        subhead.innerText = '牌堆已重新洗乱 · 点击牌背选择';
+        updateModeButtons();
+        setTimeout(() => {
+            if (!isSpreadActive) subhead.innerText = '牌堆已洗乱 · 点击牌背选择';
+        }, 1200);
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            if (isSpreadActive) {
+                alert('请先点击「重新抽牌」结束当前牌阵。');
+                return;
+            }
+            const mode = e.target.dataset.mode;
+            if (mode === currentMode) return;
+            currentMode = mode;
+            updateModeButtons();
+            resetDeckToShuffled();
+            resetSelection();
+            renderDeck();
+            updateStatusMessage();
+            subhead.innerText = '牌堆已重新洗乱 · 点击牌背选择';
+            setTimeout(() => {
+                if (!isSpreadActive) subhead.innerText = '牌堆已洗乱 · 点击牌背选择';
+            }, 1200);
+        });
+    });
+
+    resetBtn.addEventListener('click', fullResetAndShuffle);
+
+    shuffleBtn.addEventListener('click', () => {
+        if (isSpreadActive) {
+            alert('牌阵已展开，请先点击「重新抽牌」再洗牌。');
+            return;
+        }
+        resetDeckToShuffled();
+        resetSelection();
+        renderDeck();
+        updateStatusMessage();
+        subhead.innerText = '牌堆已洗乱 · 点击牌背选择';
+        setTimeout(() => {
+            if (!isSpreadActive) subhead.innerText = '牌堆已洗乱 · 点击牌背选择';
+        }, 1200);
+    });
+
+    function init() {
+        currentMode = 'single';
+        updateModeButtons();
+        resetDeckToShuffled();
+        renderDeck();
+        resetSelection();
+        updateStatusMessage();
+        isSpreadActive = false;
+        spreadSection.classList.add('hidden');
+        deckSection.classList.remove('hidden');
+        subhead.innerText = '牌堆已洗乱 · 点击牌背选择';
+    }
+
+    init();
+
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+    }
+</script>
+</body>
+</html>
